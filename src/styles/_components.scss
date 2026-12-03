@@ -443,7 +443,83 @@ html, body {
 }
 .alias-io-btn:hover { border-color: var(--accent-dim); color: var(--accent); }
 
-/* -- Hint bar ----------------------------------------------- */
+#history-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: start center;
+  padding: min(18vh, 8rem) 1rem 1rem;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(4px);
+}
+#history-overlay[hidden] { display: none; }
+#history-content {
+  width: min(42rem, 100%);
+  max-height: 70vh;
+  overflow: auto;
+  padding: 1rem;
+  border: 1px solid var(--accent-dim);
+  border-radius: 6px;
+  background: var(--base00);
+  box-shadow: 0 1rem 4rem rgba(0, 0, 0, 0.4);
+}
+#history-filter {
+  width: 100%;
+  margin: .7rem 0;
+  padding: .7rem;
+  color: var(--text);
+  background: var(--base01);
+  border: 1px solid var(--base03);
+  font: inherit;
+}
+.history-result {
+  display: block;
+  width: 100%;
+  padding: .5rem .65rem;
+  overflow: hidden;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: inherit;
+  cursor: pointer;
+}
+.history-result.active, .history-result:hover {
+  color: var(--text);
+  background: var(--base02);
+}
+
+#gitlab-instance {
+  width: 100%;
+  box-sizing: border-box;
+  padding: .55rem .65rem;
+  color: var(--text);
+  background: var(--base01);
+  border: 1px solid var(--base03);
+  font: inherit;
+}
+
+
+#history-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: start center;
+  padding: min(18vh, 8rem) 1rem 1rem;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(4px);
+}
+#history-overlay[hidden] { display: none; }
+#history-content { width: min(42rem, 100%); max-height: 70vh; overflow: auto; padding: 1rem; border: 1px solid var(--accent-dim); border-radius: 6px; background: var(--base00); box-shadow: 0 1rem 4rem rgba(0, 0, 0, 0.4); }
+#history-filter { width: 100%; margin: .7rem 0; padding: .7rem; color: var(--text); background: var(--base01); border: 1px solid var(--base03); font: inherit; }
+.history-result { display: block; width: 100%; padding: .5rem .65rem; overflow: hidden; color: var(--muted); background: transparent; border: 0; text-align: left; text-overflow: ellipsis; white-space: nowrap; font: inherit; cursor: pointer; }
+.history-result.active, .history-result:hover { color: var(--text); background: var(--base02); }
+#gitlab-instance { width: 100%; box-sizing: border-box; padding: .55rem .65rem; color: var(--text); background: var(--base01); border: 1px solid var(--base03); font: inherit; }
+
 #hint-bar {
   position: fixed;
   bottom: 1.2rem; /*1.2rem;*/

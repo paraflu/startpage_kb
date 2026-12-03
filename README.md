@@ -57,6 +57,7 @@ Everything else is vanilla JavaScript, CSS, and HTML.
 | `↑` / `↓` | Cycle through history or suggestions |
 | `Esc`     | Close suggestions → Clear input → Close overlays |
 | `Ctrl+K`  | Open alias manager |
+| `Ctrl+R`  | Fuzzy-search command history |
 | `` ` ``   | Focus the command input |
 | `?`       | Toggle help overlay |
 
@@ -74,7 +75,8 @@ Everything else is vanilla JavaScript, CSS, and HTML.
 | `gh react hooks` | Search GitHub |
 | `gmail` | Open Gmail |
 | `maps` | Google Maps (or `maps tokyo` to search) |
-| `! funny cats` | Force a Google search (bypasses aliases) |
+| `! funny cats` | Force a DuckDuckGo search (bypasses aliases) |
+| `gl react` / `gitlab react` | Search GitLab projects, issues, and code |
 | `github.com` | Navigate directly (auto‑https) |
 | `localhost:5173` | Dev server (http) |
 
@@ -121,9 +123,9 @@ Your choice is saved automatically.
 
 - **Add aliases**: press `Ctrl+K`, type a keyword and a URL (use `%s` for search).
 - **Change theme**: select one from the dropdown in the config panel.
-- **Adjust history length**: change `MAX_HISTORY_ROWS` in `app.js`.
-- **Matrix rain opacity**: modify `--matrix-opacity` in `style.css`.
-- **Font**: replace the Google Fonts `<link>` in `index.html` (and `--font` in `style.css`) with your favourite monospace font.
+- **Adjust history length**: change `MAX_HISTORY_ROWS` in `src/app.ts`.
+- **Matrix rain opacity**: modify `--matrix-opacity` in `src/styles/_components.scss`.
+- **Font**: replace the Google Fonts `<link>` in `index.html` (and `--font` in `src/styles/_components.scss`) with your favourite monospace font.
 
 ---
 

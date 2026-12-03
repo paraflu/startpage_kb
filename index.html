@@ -13,8 +13,6 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Fira+Code:wght@400;500&display=swap">
-  <link rel="stylesheet" href="themes.css" />
-  <link rel="stylesheet" href="style.css" />
 </head>
 <body>
 
@@ -111,7 +109,14 @@
       <select id="theme-select"></select>
     </div>
 
-      <div id="alias-list"></div>
+      <!-- GitLab instance -->
+    <div class="config-section">
+      <label for="gitlab-instance" class="help-label">GitLab instance</label>
+      <input type="url" id="gitlab-instance" placeholder="https://gitlab.com" spellcheck="false" autocomplete="url" />
+      <p class="config-hint">Use <code>gl query</code> or <code>gitlab query</code> to search projects/issues on this instance.</p>
+    </div>
+
+    <div id="alias-list"></div>
       <div id="alias-add-row">
         <input type="text" id="alias-key" placeholder="alias" spellcheck="false" autocomplete="off" />
         <span class="config-sep">→</span>
@@ -127,8 +132,15 @@
     </div>
   </div>
 
-  <div id="hint-bar">[?] help &nbsp;&nbsp; [`] focus &nbsp;&nbsp; [^k] settings</div>
+  <div id="history-overlay" hidden>
+    <div id="history-content" role="dialog" aria-modal="true" aria-label="Search command history">
+      <label class="help-label" for="history-filter">Command history · Ctrl+R</label>
+      <input id="history-filter" type="text" autocomplete="off" spellcheck="false" placeholder="Type to fuzzy-filter history…" />
+      <div id="history-results"></div>
+    </div>
+  </div>
+  <div id="hint-bar">[?] help &nbsp;&nbsp; [`] focus &nbsp;&nbsp; [^k] settings &nbsp;&nbsp; [^r] history</div>
 
-  <script src="app.js"></script>
+  <script type="module" src="/src/app.ts"></script>
 </body>
 </html>

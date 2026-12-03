@@ -1,0 +1,12 @@
+@use './components';
+
+/* GitLab instance setting field */
+#gitlab-instance {
+  width: 100%;
+  box-sizing: border-box;
+  padding: .55rem .65rem;
+  color: var(--text);
+  background: var(--base01);
+  border: 1px solid var(--base03);
+  font: inherit;
+}

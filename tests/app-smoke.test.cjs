@@ -1,0 +1,33 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { JSDOM } = require('jsdom');
+
+test('built startpage opens Ctrl+R history picker and selects filtered entry', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8');
+  const assetsDir = path.join(__dirname, '../dist/assets');
+  const jsFile = fs.readdirSync(assetsDir).find(name => name.endsWith('.js'));
+  const script = fs.readFileSync(path.join(assetsDir, jsFile), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/' });
+  const { window } = dom;
+  window.localStorage.setItem('skb_history', JSON.stringify(['git status', 'visit gitlab', 'git log']));
+  window.fetch = () => Promise.reject(new Error('offline'));
+  window.requestAnimationFrame = () => 1;
+  window.cancelAnimationFrame = () => {};
+  window.ResizeObserver = class { observe() {} disconnect() {} };
+  window.HTMLCanvasElement.prototype.getContext = () => ({ setTransform() {}, clearRect() {}, fillRect() {}, fillText() {} });
+  window.eval(script);
+  const input = window.document.getElementById('cmd');
+  input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'r', ctrlKey: true, bubbles: true, cancelable: true }));
+  assert.equal(window.document.getElementById('history-overlay').hidden, false);
+  const filter = window.document.getElementById('history-filter');
+  filter.value = 'gts';
+  filter.dispatchEvent(new window.Event('input', { bubbles: true }));
+  const results = [...window.document.querySelectorAll('.history-result')];
+  assert.deepEqual(results.map(item => item.textContent), ['git status']);
+  results[0].click();
+  assert.equal(input.value, 'git status');
+  assert.equal(window.document.getElementById('history-overlay').hidden, true);
+  dom.window.close();
+});

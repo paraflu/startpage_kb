@@ -4,130 +4,28 @@
 
 'use strict';
 
+import './styles/main.scss';
+import { dom } from './dom';
+import { createHistoryPicker } from './fzf';
+declare const math: { evaluate(expr: string): unknown; format(v: unknown, o?: object): string };
+import { buildDefaultAliases, getGitLabInstance, makeAliasEntry, AliasEntry } from './aliases';
+import { createConfig, bindAliasIO, AliasStore } from './config';
+import { toggleHelp, bindHelp } from './help';
+import { getAvailableThemes, applyTheme as applyThemeTo, loadTheme, populateThemeSelect } from './theme';
+import themesSource from './styles/themes.scss?raw';
+
 /* -- Constants ---------------------------------------------- */
 const STORAGE_HISTORY = 'skb_history';
 const STORAGE_ALIASES = 'skb_aliases';
 const STORAGE_ALIAS_USES = 'skb_alias_uses';
+const STORAGE_GITLAB_INSTANCE = 'skb_gitlab_instance';
 const WEATHER_CACHE_KEY = 'skb_weather';
 const WEATHER_CACHE_TTL = 30 * 60 * 1000; // 30 minutes
 
 /* -- Built-in aliases  key → { url, search?, nav? }         */
-const DEFAULT_ALIASES = {
-    yt: {
-        url: 'https://www.youtube.com/results?search_query=%s',
-        search: true,
-        nav: 'https://www.youtube.com'
-    },
-    youtube: {
-        url: 'https://www.youtube.com/results?search_query=%s',
-        search: true,
-        nav: 'https://www.youtube.com'
-    },
-    gh: {
-        url: 'https://github.com/search?q=%s',
-        search: true,
-        nav: 'https://github.com'
-    },
-    github: {
-        url: 'https://github.com/search?q=%s',
-        search: true,
-        nav: 'https://github.com'
-    },
-    gm: {
-        url: 'https://mail.google.com',
-        search: false
-    },
-    gmail: {
-        url: 'https://mail.google.com',
-        search: false
-    },
-    gc: {
-        url: 'https://calendar.google.com',
-        search: false
-    },
-    gd: {
-        url: 'https://drive.google.com',
-        search: false
-    },
-    drive: {
-        url: 'https://drive.google.com',
-        search: false
-    },
-    maps: {
-        url: 'https://www.google.com/maps/search/%s',
-        search: true,
-        nav: 'https://maps.google.com'
-    },
-    tw: {
-        url: 'https://twitter.com/search?q=%s',
-        search: true,
-        nav: 'https://twitter.com'
-    },
-    twitter: {
-        url: 'https://twitter.com/search?q=%s',
-        search: true,
-        nav: 'https://twitter.com'
-    },
-    x: {
-        url: 'https://x.com/search?q=%s',
-        search: true,
-        nav: 'https://x.com'
-    },
-    rd: {
-        url: 'https://www.reddit.com/search/?q=%s',
-        search: true,
-        nav: 'https://www.reddit.com'
-    },
-    reddit: {
-        url: 'https://www.reddit.com/search/?q=%s',
-        search: true,
-        nav: 'https://www.reddit.com'
-    },
-    fb: {
-        url: 'https://www.facebook.com',
-        search: false
-    },
-    ig: {
-        url: 'https://www.instagram.com',
-        search: false
-    },
-    li: {
-        url: 'https://www.linkedin.com',
-        search: false
-    },
-    nf: {
-        url: 'https://www.netflix.com',
-        search: false
-    },
-    amz: {
-        url: 'https://www.amazon.com/s?k=%s',
-        search: true,
-        nav: 'https://www.amazon.com'
-    },
-    mdn: {
-        url: 'https://developer.mozilla.org/en-US/search?q=%s',
-        search: true,
-        nav: 'https://developer.mozilla.org'
-    },
-    npm: {
-        url: 'https://www.npmjs.com/search?q=%s',
-        search: true,
-        nav: 'https://www.npmjs.com'
-    },
-    ddg: {
-        url: 'https://duckduckgo.com/?q=%s',
-        search: true,
-        nav: 'https://duckduckgo.com'
-    },
-    wiki: {
-        url: 'https://en.wikipedia.org/w/index.php?search=%s',
-        search: true,
-        nav: 'https://en.wikipedia.org'
-    },
-};
 
-const FALLBACK_SEARCH = 'https://www.google.com/search?q=%s';
-const FALLBACK_NAV = 'https://www.google.com';
+const FALLBACK_SEARCH = 'https://duckduckgo.com/?q=%s';
+const FALLBACK_NAV = 'https://duckduckgo.com';
 
 /* Timezone city map */
 const CITY_TZ = {
@@ -185,11 +83,11 @@ function loadJSON(key, fallback) {
 
 let history_list = loadJSON(STORAGE_HISTORY, []);
 if (!Array.isArray(history_list)) history_list = [];
-let user_aliases = loadJSON(STORAGE_ALIASES, {});
+let user_aliases = loadJSON(STORAGE_ALIASES, {}) as Record<string, AliasEntry>;
 if (typeof user_aliases !== 'object' || Array.isArray(user_aliases)) user_aliases = {};
 // Older/hand-edited entries may be plain URL strings – normalise them
 for (const [k, v] of Object.entries(user_aliases)) {
-    if (typeof v === 'string') user_aliases[k] = makeAliasEntry(v);
+    if (typeof v === 'string') user_aliases[k] = makeAliasEntry(v as unknown as string);
 }
 let alias_uses = loadJSON(STORAGE_ALIAS_USES, {}); // alias key → times used
 let hist_idx = -1;
@@ -199,40 +97,51 @@ let debounceTimer = null;
 let matrixStyle = null; // cached theme colours/font for the matrix rain (cleared on theme change)
 
 let aliasCache = null; // merged built-in + custom aliases, rebuilt after saveAliases()
-const getAliases = () => aliasCache || (aliasCache = {
-    ...DEFAULT_ALIASES,
+const getAliases = (): Record<string, AliasEntry> => aliasCache || (aliasCache = {
+    ...aliasStore.builtin,
     ...user_aliases
 });
 
-/* -- DOM refs ----------------------------------------------- */
-const $cmd = document.getElementById('cmd');
-const $inputWrapper = document.getElementById('input-wrapper')
-const $output = document.getElementById('output-log');
-const $suggestions = document.getElementById('suggestions');
-const $help = document.getElementById('help-overlay');
-const $config = document.getElementById('config-overlay');
-const $aliasList = document.getElementById('alias-list');
-const $aliasKey = document.getElementById('alias-key');
-const $aliasUrl = document.getElementById('alias-url');
-const $aliasSave = document.getElementById('alias-save');
-const $configClose = document.getElementById('config-close');
-const $clock = document.getElementById('clock');
-const $weather = document.getElementById('weather-display');
-
+/* -- DOM refs (typed, see dom.ts) ----------------------- */
+if (dom.gitlabInstance) {
+    dom.gitlabInstance.value = getGitLabInstance();
+    dom.gitlabInstance.addEventListener('change', () => {
+        const raw = dom.gitlabInstance.value.trim();
+        const next = getGitLabInstance(raw);
+        if (next === 'https://gitlab.com' && raw !== next) logError('Use a valid HTTPS GitLab URL (or localhost).');
+        localStorage.setItem(STORAGE_GITLAB_INSTANCE, next);
+        dom.gitlabInstance.value = next;
+        aliasCache = null;
+    });
+}
 let editingRow = null; // currently edited alias row, if any
+
+const historyPicker = createHistoryPicker(
+    {
+        overlay: dom.historyOverlay,
+        filter: dom.historyFilter,
+        results: dom.historyResults,
+        cmd: dom.cmd,
+    },
+    () => history_list,
+    (value) => {
+        dom.cmd.value = value;
+        clearSuggestions();
+    },
+);
+
 
 /* -- Hint bar auto‑hide ------------------------------------- */
 const HINT_AUTO_HIDE_DELAY = 3000; // 3 seconds – change here
-const $hintBar = document.getElementById('hint-bar');
 let hintTimer = null;
 
 function showHintBar() {
-    $hintBar.classList.remove('hint-hidden');
+    dom.hintBar.classList.remove('hint-hidden');
     restartHintTimer();
 }
 
 function hideHintBar() {
-    $hintBar.classList.add('hint-hidden');
+    dom.hintBar.classList.add('hint-hidden');
     clearTimeout(hintTimer);
 }
 
@@ -254,15 +163,16 @@ function updateClock() {
         day: 'numeric',
         month: 'short'
     });
-    $clock.textContent = `${time} · ${date}`;
+    dom.clock.textContent = `${time} · ${date}`;
 }
 updateClock();
 setInterval(updateClock, 5000);
 
 /* -- Focus on load ------------------------------------------ */
-window.addEventListener('load', () => $cmd.focus());
+window.addEventListener('load', () => dom.cmd.focus());
 document.addEventListener('click', e => {
-    if (!$help.contains(e.target) && !$config.contains(e.target)) $cmd.focus();
+    const t = e.target as Node | null;
+    if (!dom.help.contains(t) && !dom.config.contains(t)) dom.cmd.focus();
 });
 
 /* -- Storage helpers (history only) ------------------------- */
@@ -310,19 +220,19 @@ function logEntry(prefix, text, type = 'result') {
     const row = document.createElement('div');
     row.className = `log-entry ${type}`;
     row.innerHTML = `<span class="log-prefix">${escHtml(prefix)}</span><span class="log-text">${escHtml(text)}</span>`;
-    $output.appendChild(row);
-    const entries = $output.querySelectorAll('.log-entry');
+    dom.output.appendChild(row);
+    const entries = dom.output.querySelectorAll('.log-entry');
     for (let i = 0; i < entries.length - MAX_HISTORY_ROWS; i++) entries[i].remove();
-    $output.scrollTop = $output.scrollHeight; // keep the newest entry in view
+    dom.output.scrollTop = dom.output.scrollHeight; // keep the newest entry in view
     updateLogFade();
 }
 
 /* Fade the top of the log only while it's scrolled to the bottom, so scrolled-up text stays readable */
 function updateLogFade() {
-    const atBottom = $output.scrollTop + $output.clientHeight >= $output.scrollHeight - 2;
-    $output.classList.toggle('scrolled-up', !atBottom);
+    const atBottom = dom.output.scrollTop + dom.output.clientHeight >= dom.output.scrollHeight - 2;
+    dom.output.classList.toggle('scrolled-up', !atBottom);
 }
-$output.addEventListener('scroll', updateLogFade, { passive: true });
+dom.output.addEventListener('scroll', updateLogFade, { passive: true });
 
 function logCmd(text) {
     logEntry('›', text, 'cmd-echo');
@@ -419,7 +329,7 @@ function loadScript(src) {
 }
 
 function ensureMath() {
-    if (window.math) return Promise.resolve(true);
+    if (typeof math !== 'undefined') return Promise.resolve(true);
     if (!mathPromise) {
         mathPromise = MATHJS_SOURCES
             .reduce((p, src) => p.catch(() => loadScript(src)), Promise.reject())
@@ -487,7 +397,7 @@ function parseHeadTail(input) {
     };
 }
 
-function tryOverrideSearch(input) {
+function tryOverrideSearch(input: string): Command | null {
     if (input.startsWith('!')) {
         const query = input.slice(1).trim();
         if (query) {
@@ -500,14 +410,14 @@ function tryOverrideSearch(input) {
     return null;
 }
 
-function tryClear(input) {
+function tryClear(input: string): Command | null {
     if (/^(clear|cls)$/i.test(input)) return {
         type: 'clear'
     };
     return null;
 }
 
-async function tryCalculator(input) {
+async function tryCalculator(input: string): Promise<Command | null> {
     const {
         head,
         tail
@@ -524,7 +434,7 @@ async function tryCalculator(input) {
     };
 }
 
-async function tryMathExpression(input) {
+async function tryMathExpression(input: string): Promise<Command | null> {
     if (!MATHY_RE.test(input)) return null;
     const result = await tryCalc(input);
     if (result !== null && result !== input) {
@@ -536,7 +446,7 @@ async function tryMathExpression(input) {
     return null;
 }
 
-function tryTime(input) {
+function tryTime(input: string): Command | null {
     const {
         head,
         tail
@@ -556,7 +466,7 @@ function tryTime(input) {
     };
 }
 
-function tryWeather(input) {
+function tryWeather(input: string): Command | null {
     const {
         head,
         tail
@@ -574,7 +484,7 @@ function tryWeather(input) {
 const CURRENCY_CACHE_KEY = 'skb_currency_rates';
 const CURRENCY_CACHE_TTL = 60 * 60 * 1000; // 1 hour
 
-async function tryCurrency(input) {
+async function tryCurrency(input: string): Promise<Command | null> {
     const match = input.match(/^(?:(\d+(?:\.\d+)?)\s*)?([a-z]{3})\s+(to\s+|in\s+)?([a-z]{3})$/i);
     if (!match) return null;
     // Need an amount or "to"/"in" – otherwise "npm vue" or "amz usb" would hit the rates API
@@ -630,7 +540,7 @@ async function getCurrencyRates() {
 
 
 /* Build the redirect for alias `key`, with optional search text */
-function aliasAction(key, tail, extra = {}) {
+function aliasAction(key, tail, extra = {}): Command {
     const a = getAliases()[key];
     let url;
     if (!tail) url = a.nav || a.url.replace('%s', '');
@@ -644,7 +554,7 @@ function aliasAction(key, tail, extra = {}) {
     };
 }
 
-function tryExactAlias(input) {
+function tryExactAlias(input: string): Command | null {
     const {
         head,
         tail
@@ -652,7 +562,7 @@ function tryExactAlias(input) {
     return getAliases()[head] ? aliasAction(head, tail) : null;
 }
 
-function tryDirectUrl(input) {
+function tryDirectUrl(input: string): Command | null {
     if (/^https?:\/\//i.test(input)) return {
         type: 'redirect',
         url: input
@@ -660,7 +570,7 @@ function tryDirectUrl(input) {
     return null;
 }
 
-function tryDomainRouting(input) {
+function tryDomainRouting(input: string): Command | null {
     const s = input.trim();
     if (/\s/.test(s)) return null; // "example.com is down" should be a search, not a URL
     // localhost / IP addresses (dev servers) → plain http
@@ -679,7 +589,7 @@ function tryDomainRouting(input) {
     return null;
 }
 
-function tryFuzzyAlias(input) {
+function tryFuzzyAlias(input: string): Command | null {
     const {
         head,
         tail
@@ -690,14 +600,15 @@ function tryFuzzyAlias(input) {
     }) : null;
 }
 
-function tryFallbackSearch(input) {
+function tryFallbackSearch(input: string): Command | null {
     return {
         type: 'redirect',
         url: FALLBACK_SEARCH.replace('%s', encodeURIComponent(input))
     };
 }
 
-const MATCHERS = [
+type Matcher = (input: string) => Command | null | Promise<Command | null>;
+const MATCHERS: Matcher[] = [
     tryOverrideSearch,
     tryClear,
     tryCalculator,
@@ -712,7 +623,17 @@ const MATCHERS = [
     tryFallbackSearch,
 ];
 
-async function resolve(raw) {
+type Command =
+    | { type: 'clear' }
+    | { type: 'local'; err?: boolean; output: string }
+    | { type: 'redirect'; url: string; alias?: string; fuzzy_hint?: string }
+    | { type: 'search'; url: string; query?: string }
+    | { type: 'weather'; city: string }
+    | { type: 'alias'; url: string; search: boolean; nav?: string; alias: string; query?: string }
+    | { type: 'fuzzy_hint'; alias: string; fuzzy_hint: string }
+    | { type: 'url'; url: string };
+
+async function resolve(raw): Promise<Command | null> {
     const input = raw.trim();
     if (!input) return null;
     for (const matcher of MATCHERS) {
@@ -739,8 +660,8 @@ async function execute(raw, newTab = false) {
 
     if (action.type === 'clear') {
         // Remove all log-entry children, but keep the canvas
-        $output.querySelectorAll('.log-entry').forEach(el => el.remove());
-        $cmd.value = '';
+        dom.output.querySelectorAll('.log-entry').forEach(el => el.remove());
+        dom.cmd.value = '';
         startMatrix(); // restart rain
         return;
     }
@@ -749,14 +670,14 @@ async function execute(raw, newTab = false) {
         logCmd(input);
         if (action.err) logError(action.output);
         else logResult(action.output);
-        $cmd.value = '';
+        dom.cmd.value = '';
         return;
     }
 
     if (action.type === 'weather') {
         hideMatrix();
         logCmd(input);
-        $cmd.value = '';
+        dom.cmd.value = '';
         const weatherUrl = `https://wttr.in/${encodeURIComponent(action.city)}?format=%l:+%C+%t+%w`;
         fetch(weatherUrl)
             .then(r => r.ok ? r.text() : Promise.reject())
@@ -780,10 +701,10 @@ async function execute(raw, newTab = false) {
         if (action.fuzzy_hint) {
             logCmd(input);
             logResult(`navigating ${action.fuzzy_hint}`);
-            $cmd.value = '';
+            dom.cmd.value = '';
             setTimeout(() => navigate(action.url, newTab), 180);
         } else {
-            $cmd.value = '';
+            dom.cmd.value = '';
             navigate(action.url, newTab);
         }
     }
@@ -886,7 +807,7 @@ function buildSuggestions(val) {
 }
 
 function renderSuggestions() {
-    $suggestions.innerHTML = '';
+    dom.suggestions.innerHTML = '';
     const fragment = document.createDocumentFragment(); // Create the fragment
 
     current_sugs.forEach((s, i) => {
@@ -903,34 +824,34 @@ function renderSuggestions() {
                 if (s.key) recordAliasUse(s.key);
                 navigate(s.dest, e.ctrlKey || e.metaKey);
             } else {
-                $cmd.value = s.label;
+                dom.cmd.value = s.label;
                 buildSuggestions(s.label);
-                $cmd.focus();
+                dom.cmd.focus();
             }
         });
         fragment.appendChild(el); // Append to memory, not the DOM
     });
 
-    $suggestions.appendChild(fragment); // Push to DOM all at once
+    dom.suggestions.appendChild(fragment); // Push to DOM all at once
 }
 
 function clearSuggestions() {
     current_sugs = [];
     sug_idx = -1;
-    $suggestions.innerHTML = '';
+    dom.suggestions.innerHTML = '';
 }
 
 /* -- Input events ---------------------------------------------- */
-$cmd.addEventListener('input', () => {
+dom.cmd.addEventListener('input', () => {
     clearTimeout(debounceTimer);
     hist_idx = -1;
-    debounceTimer = setTimeout(() => buildSuggestions($cmd.value), 50);
+    debounceTimer = setTimeout(() => buildSuggestions(dom.cmd.value), 50);
     // Start loading math.js as soon as the input looks like maths, so it's ready by Enter
-    const v = $cmd.value.trim();
+    const v = dom.cmd.value.trim();
     if (v.startsWith('=') || MATHY_RE.test(v)) ensureMath();
 });
 
-$cmd.addEventListener('keydown', e => {
+dom.cmd.addEventListener('keydown', e => {
     clearTimeout(debounceTimer); // cancel any pending suggestion rebuild
     switch (e.key) {
         case 'Enter': {
@@ -940,17 +861,17 @@ $cmd.addEventListener('keydown', e => {
                 e.preventDefault();
                 if (sug.key) recordAliasUse(sug.key);
                 if (newTab) {
-                    $cmd.value = '';
+                    dom.cmd.value = '';
                     clearSuggestions();
                 }
                 navigate(sug.dest, newTab);
             } else if (sug_idx >= 0 && current_sugs[sug_idx]) {
                 e.preventDefault();
-                $cmd.value = current_sugs[sug_idx].label;
+                dom.cmd.value = current_sugs[sug_idx].label;
                 clearSuggestions();
             } else {
                 e.preventDefault();
-                execute($cmd.value, newTab);
+                execute(dom.cmd.value, newTab);
             }
             break;
         }
@@ -959,12 +880,12 @@ $cmd.addEventListener('keydown', e => {
             if (current_sugs.length > 0) {
                 const top = current_sugs[0];
                 if (top.dest && top.tag !== 'history') {
-                    $cmd.value = top.label.split(' ')[0] + ' ';
+                    dom.cmd.value = top.label.split(' ')[0] + ' ';
                 } else {
-                    $cmd.value = top.label;
+                    dom.cmd.value = top.label;
                 }
                 clearSuggestions();
-                buildSuggestions($cmd.value);
+                buildSuggestions(dom.cmd.value);
             }
             break;
         }
@@ -974,12 +895,12 @@ $cmd.addEventListener('keydown', e => {
 
             if (current_sugs.length > 0) {
                 clearSuggestions();
-            } else if ($cmd.value) {
-                $cmd.value = '';
+            } else if (dom.cmd.value) {
+                dom.cmd.value = '';
                 clearSuggestions();
-            } else if (!$help.hidden) {
+            } else if (!dom.help.hidden) {
                 toggleHelp();
-            } else if (!$config.hidden) {
+            } else if (!dom.config.hidden) {
                 closeConfig();
             } else {
                 // Soft refresh: show hint bar and restart its timer
@@ -994,8 +915,8 @@ $cmd.addEventListener('keydown', e => {
                 renderSuggestions();
             } else {
                 hist_idx = Math.min(hist_idx + 1, history_list.length - 1);
-                $cmd.value = history_list[hist_idx] || '';
-                buildSuggestions($cmd.value);
+                dom.cmd.value = history_list[hist_idx] || '';
+                buildSuggestions(dom.cmd.value);
             }
             break;
         }
@@ -1006,13 +927,33 @@ $cmd.addEventListener('keydown', e => {
                 renderSuggestions();
             } else {
                 hist_idx = Math.max(hist_idx - 1, -1);
-                $cmd.value = hist_idx >= 0 ? (history_list[hist_idx] || '') : '';
-                buildSuggestions($cmd.value);
+                dom.cmd.value = hist_idx >= 0 ? (history_list[hist_idx] || '') : '';
+                buildSuggestions(dom.cmd.value);
             }
             break;
         }
     }
 });
+
+/* -- Config & help (modules) ----------------------------------- */
+const aliasStore: AliasStore = {
+    get user() { return user_aliases; },
+    builtin: buildDefaultAliases(getGitLabInstance()),
+    save() { saveAliases(); },
+    notify(text: string, isError = false) { isError ? logError(text) : logResult(text); },
+};
+const config = createConfig(aliasStore, {
+    themes: getAvailableThemes(),
+    current: () => document.documentElement.getAttribute('data-theme') || 'default-dark',
+    apply: (t: string) => applyThemeTo(t, () => { matrixStyle = null; }),
+});
+bindHelp();
+config.bind();
+bindAliasIO(aliasStore);
+const openConfig = config.openConfig;
+const closeConfig = config.closeConfig;
+populateThemeSelect();
+loadTheme(() => { matrixStyle = null; });
 
 /* -- Global key bindings --------------------------------------- */
 document.addEventListener('keydown', e => {
@@ -1020,27 +961,35 @@ document.addEventListener('keydown', e => {
     // Cancel alias editing on Escape (global)
     if (e.key === 'Escape' && editingRow) {
         e.preventDefault();
-        cancelEdit(editingRow);
+        config.cancelEditing();
         return;
     }
 
     if (e.key === 'Escape') {
-        if (!$config.hidden) {
+        if (!dom.config.hidden) {
             e.preventDefault();
             closeConfig();
             return;
         }
-        if (!$help.hidden) {
+        if (!dom.help.hidden) {
             e.preventDefault();
             toggleHelp();
             return;
         }
     }
 
+    if (e.ctrlKey && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        if (!dom.help.hidden) dom.help.hidden = true;
+        if (!dom.config.hidden) closeConfig();
+        historyPicker.open();
+        return;
+    }
+
     if (e.ctrlKey && e.key === 'k') {
         e.preventDefault();
-        if (!$help.hidden) toggleHelp();
-        if ($config.hidden) openConfig();
+        if (!dom.help.hidden) toggleHelp();
+        if (dom.config.hidden) openConfig();
         else closeConfig();
         return;
     }
@@ -1048,7 +997,7 @@ document.addEventListener('keydown', e => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     const tag = document.activeElement.tagName;
     // Don't intercept keystrokes inside overlay inputs
-    const inOverlay = tag === 'INPUT' && document.activeElement !== $cmd;
+    const inOverlay = tag === 'INPUT' && document.activeElement !== dom.cmd;
 
     if (!inOverlay) {
         if (e.key === '?') {
@@ -1058,409 +1007,12 @@ document.addEventListener('keydown', e => {
         }
         if (e.key === '`') {
             e.preventDefault();
-            $cmd.focus();
+            dom.cmd.focus();
             return;
         }
-        if (e.key.length === 1 && document.activeElement !== $cmd) {
-            $cmd.focus();
+        if (e.key.length === 1 && document.activeElement !== dom.cmd) {
+            dom.cmd.focus();
         }
-    }
-});
-
-/* -- Help ------------------------------------------------------- */
-function toggleHelp() {
-    $help.hidden = !$help.hidden;
-    if (!$help.hidden) $config.hidden = true;
-    else $cmd.focus();
-}
-
-$help.addEventListener('click', e => {
-    if (e.target === $help) toggleHelp();
-});
-
-/* -- Config ----------------------------------------------------- */
-function openConfig() {
-    $config.hidden = false;
-    renderAliasList();
-    $aliasKey.focus();
-}
-
-function closeConfig() {
-    $config.hidden = true;
-    $cmd.focus();
-}
-
-$configClose.addEventListener('click', closeConfig);
-$config.addEventListener('click', e => {
-    if (e.target === $config) closeConfig();
-});
-
-function makeAliasRow(key, val, isBuiltin) {
-    const url = typeof val === 'string' ? val : (val.url || val.nav || '');
-    const displayUrl = url;
-
-    const row = document.createElement('div');
-    row.className = 'alias-row' + (isBuiltin ? ' is-builtin' : '');
-
-    if (isBuiltin) {
-        row.innerHTML = `
-      <span class="alias-key">${escHtml(key)}</span>
-      <span class="alias-url" title="${escHtml(url)}">${escHtml(displayUrl)}</span>
-    `;
-    } else {
-        row.innerHTML = `
-      <span class="alias-key">${escHtml(key)}</span>
-      <span class="alias-url" title="${escHtml(url)}">${escHtml(url)}</span>
-      <button class="alias-del" data-key="${escHtml(key)}" aria-label="Delete alias ${escHtml(key)}">✕</button>
-    `;
-
-        // Delete button
-        row.querySelector('.alias-del').addEventListener('click', (e) => {
-            e.stopPropagation();
-            delete user_aliases[key];
-            saveAliases();
-            renderAliasList();
-        });
-
-        // Double‑click on key → focus key input
-        row.querySelector('.alias-key').addEventListener('dblclick', () => {
-            enterEditMode(row, key, 'key');
-        });
-
-        // Double‑click on url → focus url input
-        row.querySelector('.alias-url').addEventListener('dblclick', () => {
-            enterEditMode(row, key, 'url');
-        });
-    }
-
-    return row;
-}
-
-function enterEditMode(row, key, focusTarget = 'key') {
-    if (row.classList.contains('editing')) return;
-    if (editingRow) cancelEdit(editingRow);
-
-    const keySpan = row.querySelector('.alias-key');
-    const urlSpan = row.querySelector('.alias-url');
-    const delBtn = row.querySelector('.alias-del');
-
-    // Store original elements for later restoration
-    row._keySpan = keySpan;
-    row._urlSpan = urlSpan;
-    row._delBtn = delBtn || null;
-
-    const currentAlias = user_aliases[key] || {};
-    const currentUrl = currentAlias.url || currentAlias.nav || '';
-
-    // Hide spans and delete button
-    keySpan.style.display = 'none';
-    urlSpan.style.display = 'none';
-    if (delBtn) delBtn.style.display = 'none';
-
-    // Create key input and insert after keySpan
-    const keyInput = document.createElement('input');
-    keyInput.type = 'text';
-    keyInput.className = 'alias-edit-input alias-edit-key';
-    keyInput.value = key;
-    keySpan.insertAdjacentElement('afterend', keyInput);
-
-    // Create url input and insert after urlSpan
-    const urlInput = document.createElement('input');
-    urlInput.type = 'text';
-    urlInput.className = 'alias-edit-input alias-edit-url';
-    urlInput.value = currentUrl;
-    urlSpan.insertAdjacentElement('afterend', urlInput);
-
-    // Store input references for cleanup
-    row._keyInput = keyInput;
-    row._urlInput = urlInput;
-
-    row.classList.add('editing');
-    editingRow = row;
-
-    // Focus the targeted input
-    if (focusTarget === 'url') {
-        urlInput.focus();
-        urlInput.setSelectionRange(0, urlInput.value.length);
-    } else {
-        keyInput.focus();
-        keyInput.select();
-    }
-
-    // Save logic
-    const save = () => {
-        const newKey = keyInput.value.trim().toLowerCase();
-        const newUrl = urlInput.value.trim();
-        if (!newKey || !newUrl) {
-            cancelEdit(row);
-            return;
-        }
-        delete user_aliases[key];
-        user_aliases[newKey] = makeAliasEntry(newUrl);
-        saveAliases();
-        // Re-render the whole list – the editing row will be destroyed and rebuilt
-        renderAliasList();
-    };
-
-    // Cancel logic
-    const cancel = () => cancelEdit(row);
-
-    keyInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            save();
-        } else if (e.key === 'Escape') {
-            e.preventDefault();
-            cancel();
-        }
-    });
-    urlInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            save();
-        } else if (e.key === 'Escape') {
-            e.preventDefault();
-            cancel();
-        }
-    });
-
-    // Global click‑outside listener
-    setTimeout(() => document.addEventListener('click', handleOutsideClick), 0);
-}
-
-function cancelEdit(row) {
-    if (!row || !row.classList.contains('editing')) return;
-
-    // Remove all input fields in this row
-    row.querySelectorAll('.alias-edit-input').forEach(el => el.remove());
-
-    // Show original spans and delete button
-    if (row._keySpan) row._keySpan.style.display = '';
-    if (row._urlSpan) row._urlSpan.style.display = '';
-    if (row._delBtn) row._delBtn.style.display = '';
-
-    row.classList.remove('editing');
-
-    // Clean up stored references
-    delete row._keySpan;
-    delete row._urlSpan;
-    delete row._delBtn;
-    delete row._keyInput;
-    delete row._urlInput;
-
-    editingRow = null;
-    document.removeEventListener('click', handleOutsideClick);
-}
-
-function handleOutsideClick(e) {
-    if (!editingRow) return;
-    // If click is inside the editing row, ignore
-    if (editingRow.contains(e.target)) return;
-    // Otherwise, cancel
-    cancelEdit(editingRow);
-}
-
-/* -- Theme Management --------------------------------------- */
-const THEME_STORAGE_KEY = 'skb_theme';
-const $themeSelect = document.getElementById('theme-select');
-
-/** Returns an array of valid theme values extracted from themes.css */
-function getAvailableThemes() {
-    const themes = new Set();
-    try {
-        for (const sheet of document.styleSheets) {
-            // Only process themes.css (adjust the href check if needed)
-            if (!sheet.href || !sheet.href.includes('themes.css')) continue;
-
-            const rules = sheet.cssRules || sheet.rules; // standard + legacy
-            for (const rule of rules) {
-                if (rule.selectorText) {
-                    // Match [data-theme="something"] inside the selector
-                    const match = rule.selectorText.match(/\[data-theme="([^"]+)"\]/);
-                    if (match) themes.add(match[1]);
-                }
-            }
-        }
-    } catch (e) {
-        // Fallback: hardcoded list if stylesheet can't be read (e.g. CORS)
-        return ['default-dark', 'nebula', 'mocha', 'twilight', 'nord', 'eighties',
-            'rose-pine-moon', 'default-light', 'ocean', 'rose-pine-dawn',
-            'sakura', 'cupcake', 'dracula', 'rose-pine'
-        ];
-    }
-    return Array.from(themes);
-}
-
-/** Format a theme key into a human‑readable label */
-function themeLabel(theme) {
-    return theme.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
-}
-
-/** Build the theme selector with options from the CSS */
-function populateThemeSelect() {
-    if (!$themeSelect) return;
-    const themes = getAvailableThemes();
-    $themeSelect.innerHTML = '';
-    themes.forEach(t => {
-        const opt = document.createElement('option');
-        opt.value = t;
-        opt.textContent = themeLabel(t);
-        $themeSelect.appendChild(opt);
-    });
-}
-
-// Call it once on startup (after DOM is ready)
-populateThemeSelect();
-
-// Apply a theme and save preference
-function applyTheme(theme) {
-    document.documentElement.setAttribute('data-theme', theme);
-    matrixStyle = null; // matrix rain re-reads colours on its next frame
-    localStorage.setItem(THEME_STORAGE_KEY, theme);
-    if ($themeSelect) $themeSelect.value = theme;
-}
-
-// Load saved theme or use default
-function loadTheme() {
-    const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    // Use the dynamically‑populated dropdown to check validity
-    const validThemes = $themeSelect ?
-        Array.from($themeSelect.options).map(opt => opt.value) : [];
-    if (saved && validThemes.includes(saved)) {
-        applyTheme(saved);
-    } else {
-        applyTheme('default-dark'); // fallback
-    }
-}
-
-// Listen to dropdown changes
-if ($themeSelect) {
-    $themeSelect.addEventListener('change', () => {
-        applyTheme($themeSelect.value);
-    });
-}
-
-// Call on page load
-loadTheme();
-
-function renderAliasList() {
-    $aliasList.innerHTML = '';
-    const fragment = document.createDocumentFragment();
-
-    const customKeys = Object.keys(user_aliases);
-    const customLabel = document.createElement('div');
-    customLabel.className = 'alias-group-label';
-    customLabel.textContent = 'CUSTOM';
-    fragment.appendChild(customLabel);
-
-    if (customKeys.length === 0) {
-        const empty = document.createElement('div');
-        empty.style.cssText = 'font-size:.7rem;color:var(--muted);padding:.35rem 0 .5rem';
-        empty.textContent = 'No custom aliases yet — add one below.';
-        fragment.appendChild(empty);
-    } else {
-        for (const key of customKeys) {
-            fragment.appendChild(makeAliasRow(key, user_aliases[key], false));
-        }
-    }
-
-    const builtinLabel = document.createElement('div');
-    builtinLabel.className = 'alias-group-label';
-    builtinLabel.textContent = 'BUILT-IN';
-    fragment.appendChild(builtinLabel);
-
-    for (const [key, val] of Object.entries(DEFAULT_ALIASES)) {
-        fragment.appendChild(makeAliasRow(key, val, true));
-    }
-
-    $aliasList.appendChild(fragment); // Push to DOM all at once
-}
-
-$aliasSave.addEventListener('click', saveAlias);
-[$aliasKey, $aliasUrl].forEach(el => {
-    el.addEventListener('keydown', e => {
-        if (e.key === 'Enter') saveAlias();
-    });
-});
-
-function saveAlias() {
-    const key = $aliasKey.value.trim().toLowerCase();
-    const url = $aliasUrl.value.trim();
-
-    // Validation: no empty key, no spaces in key
-    if (!key || key.includes(' ')) {
-        logError('Alias key must be a single word without spaces.');
-        return;
-    }
-    if (!url) {
-        logError('Alias URL cannot be empty.');
-        return;
-    }
-
-    // Warn if overriding built-in
-    if (DEFAULT_ALIASES[key]) {
-        logResult(`Overriding built-in alias "${key}".`);
-    }
-
-    user_aliases[key] = makeAliasEntry(url);
-    saveAliases();
-    $aliasKey.value = '';
-    $aliasUrl.value = '';
-    renderAliasList();
-    $aliasKey.focus();
-}
-
-/* Build a stored alias from a URL; %s marks where the search query goes */
-function makeAliasEntry(url) {
-    const search = url.includes('%s');
-    return {
-        url,
-        search,
-        nav: search ? url.split('%s')[0].replace(/[\?\&][^?&=]+=?$/, '') : url
-    };
-}
-
-/* -- Alias backup (export / import JSON) ---------------------- */
-const $aliasExport = document.getElementById('alias-export');
-const $aliasImport = document.getElementById('alias-import');
-const $aliasImportFile = document.getElementById('alias-import-file');
-
-$aliasExport.addEventListener('click', () => {
-    const data = JSON.stringify({
-        version: 1,
-        aliases: user_aliases
-    }, null, 2);
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([data], {
-        type: 'application/json'
-    }));
-    a.download = `startpage-aliases-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-});
-
-$aliasImport.addEventListener('click', () => $aliasImportFile.click());
-
-$aliasImportFile.addEventListener('change', async () => {
-    const file = $aliasImportFile.files[0];
-    $aliasImportFile.value = '';
-    if (!file) return;
-    try {
-        const parsed = JSON.parse(await file.text());
-        const incoming = parsed.aliases || parsed; // accepts an export file or a plain {key: url} map
-        let count = 0;
-        for (const [k, v] of Object.entries(incoming)) {
-            const key = String(k).trim().toLowerCase();
-            const url = typeof v === 'string' ? v : v?.url;
-            if (!key || /\s/.test(key) || typeof url !== 'string' || !url.trim()) continue;
-            user_aliases[key] = makeAliasEntry(url.trim());
-            count++;
-        }
-        saveAliases();
-        renderAliasList();
-        logResult(`Imported ${count} alias${count === 1 ? '' : 'es'}.`);
-    } catch {
-        logError('Import failed: not a valid aliases JSON file.');
     }
 });
 
@@ -1469,7 +1021,7 @@ $aliasImportFile.addEventListener('change', async () => {
     try {
         const cached = JSON.parse(localStorage.getItem(WEATHER_CACHE_KEY) || 'null');
         if (cached && Date.now() - cached.ts < WEATHER_CACHE_TTL) {
-            $weather.textContent = cached.text;
+            dom.weather.textContent = cached.text;
             return;
         }
 
@@ -1480,7 +1032,7 @@ $aliasImportFile.addEventListener('change', async () => {
         const temp = cur.temp_C;
         const desc = cur.weatherDesc[0].value;
         const text = `${temp}°C ${desc}`;
-        $weather.textContent = text;
+        dom.weather.textContent = text;
         localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify({
             ts: Date.now(),
             text
@@ -1502,10 +1054,10 @@ function startMatrix() {
     if (!document.getElementById('matrix-canvas')) {
         const canvas = document.createElement('canvas');
         canvas.id = 'matrix-canvas';
-        $output.prepend(canvas);
+        dom.output.prepend(canvas);
     }
 
-    matrixCanvas = document.getElementById('matrix-canvas');
+    matrixCanvas = document.getElementById('matrix-canvas') as HTMLCanvasElement | null;
     if (!matrixCanvas || matrixAnimationId) return;
 
     const ctx = matrixCanvas.getContext('2d');
@@ -1635,6 +1187,6 @@ function hideMatrix() {
 }
 
 /* -- Init ---------------------------------------------------- */
-$cmd.focus();
+dom.cmd.focus();
 startMatrix();
 showHintBar();
