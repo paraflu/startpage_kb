@@ -199,9 +199,18 @@ function useBonus(key) {
 }
 
 /* Open a URL here, or in a new tab (Ctrl/Cmd+Enter or Ctrl+click) */
-function navigate(url, newTab = false) {
+/* Navigation sink. Production uses the browser; tests can replace it via setNavigator(). */
+export type Navigator = (url: string, newTab: boolean) => void;
+const browserNavigator: Navigator = (url, newTab) => {
     if (newTab) window.open(url, '_blank', 'noopener');
     else window.location.href = url;
+};
+let activeNavigator: Navigator = browserNavigator;
+export function setNavigator(fn: Navigator | null): void {
+    activeNavigator = fn ?? browserNavigator;
+}
+function navigate(url: string, newTab = false): void {
+    activeNavigator(url, newTab);
 }
 
 function pushHistory(cmd) {
